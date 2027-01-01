@@ -1,0 +1,6 @@
+{
+  "version": "2.3.0",
+  "repo": "pyfustuk/BSSTrainerStudio",
+  "branch": "main",
+  "notes": "Team Git-style sync via Google Drive (zero collisions per author), GitHub auto-updater button, portable config, from-scratch labeling mode, live RTX hardware monitor & hover-right-click delete."
+}

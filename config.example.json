@@ -1,0 +1,38 @@
+{
+  "nick": "friend",
+  "classes": [
+    "token",
+    "ant",
+    "fire",
+    "mower",
+    "reward_keep",
+    "reward_replace"
+  ],
+  "class_colors": [
+    "#38BDF8",
+    "#EF4444",
+    "#F97316",
+    "#EAB308",
+    "#F43F5E",
+    "#22C55E"
+  ],
+  "ai_box_color": "#FF3B5C",
+  "user_box_color": "#3B82F6",
+  "shared_hub_dir": "",
+  "gdrive_incoming": "",
+  "gdrive_gold_backup": "",
+  "gold_dataset_dir": "gold_dataset",
+  "staging_dir": "staging",
+  "weights_dir": "weights",
+  "runs_dir": "runs",
+  "ant_ai_dir": "../AntChallengeAI",
+  "ant_onnx_target": "../AntChallengeAI/models/ant_yolo.onnx",
+  "ml_venv_python": ".venv/Scripts/python.exe",
+  "val_ratio": 0.15,
+  "default_epochs": 45,
+  "default_imgsz": 640,
+  "default_batch": 4,
+  "al_low_conf": 0.20,
+  "al_high_conf": 0.65,
+  "hard_oversample": 2
+}
