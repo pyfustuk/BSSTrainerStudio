@@ -31,12 +31,17 @@ except Exception:
 
 from brain_export import export_brain_html
 from team_sync import (
+    count_unpulled_team_frames,
     detect_shared_hub,
     get_team_summary,
+    load_all_commits,
+    next_version_number,
     pull_best_team_weights,
     pull_team_progress,
     push_my_progress,
+    rollback_to_version,
     sanitize_nick,
+    seed_local_history_commits,
 )
 from trainer_core import (
     BASE_DIR,
@@ -136,6 +141,7 @@ class BSSTrainerApp(ctk.CTk):
         self._animate_eq()
         threading.Thread(target=self._hw_poll_loop, daemon=True).start()
         threading.Thread(target=self._auto_check_update, daemon=True).start()
+        threading.Thread(target=self._team_poll_loop, daemon=True).start()
 
     def _build_layout(self):
         # Ліве меню як у музичному плеєрі
@@ -181,11 +187,12 @@ class BSSTrainerApp(ctk.CTk):
             b.pack(fill="x", padx=12, pady=3)
             self._nav_btns[key] = b
 
-        ctk.CTkButton(
+        self.btn_team = ctk.CTkButton(
             self.sidebar, text="⇄   Команда (Git)", anchor="w", height=38, corner_radius=12,
             fg_color="#1A2136", hover_color="#283558", text_color=ACC_SKY,
             font=ctk.CTkFont("Segoe UI", 12, "bold"), command=self._open_team_dialog,
-        ).pack(fill="x", padx=12, pady=(12, 3))
+        )
+        self.btn_team.pack(fill="x", padx=12, pady=(12, 3))
         self.btn_update = ctk.CTkButton(
             self.sidebar, text="↻   Оновити", anchor="w", height=36, corner_radius=12,
             fg_color="transparent", hover_color=CARD_HOV, text_color=MUT,
@@ -302,50 +309,263 @@ class BSSTrainerApp(ctk.CTk):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _team_poll_loop(self):
+        try:
+            seed_local_history_commits(self.cfg)
+        except Exception:
+            pass
+        while not self._closing:
+            try:
+                nf, nm = count_unpulled_team_frames(self.cfg)
+                if not self._closing and self.winfo_exists():
+                    def _upd_badge(n_f=nf, n_m=nm):
+                        if n_f > 0 or n_m > 0:
+                            parts = []
+                            if n_f > 0:
+                                parts.append(f"+{n_f}")
+                            if n_m > 0:
+                                parts.append("★PT")
+                            self.btn_team.configure(
+                                text=f"⇄  Команда ({' '.join(parts)})",
+                                fg_color=ACC_GREEN_D, hover_color=ACC_GREEN, text_color="#FFFFFF",
+                            )
+                        else:
+                            self.btn_team.configure(
+                                text="⇄   Команда (Git)",
+                                fg_color="#1A2136", hover_color="#283558", text_color=ACC_SKY,
+                            )
+                    self.after(0, _upd_badge)
+            except Exception:
+                pass
+            for _ in range(15):
+                if self._closing:
+                    return
+                time.sleep(1.0)
+
     def _open_team_dialog(self):
+        seed_local_history_commits(self.cfg)
         dlg = ctk.CTkToplevel(self)
-        dlg.title("Командна синхронізація (Git через Google Диск)")
-        dlg.geometry("620x480")
+        dlg.title("⇄  Командний Git-граф і версії моделей (v1 → v2 → v3 → v4...)")
+        dlg.geometry("980x640")
+        dlg.minsize(820, 560)
         dlg.configure(fg_color=BG)
         dlg.transient(self)
         dlg.grab_set()
 
         card = ctk.CTkFrame(dlg, fg_color=CARD, corner_radius=16, border_width=1, border_color=LINE)
         card.pack(fill="both", expand=True, padx=14, pady=14)
-        ctk.CTkLabel(card, text="⇄  Командна синхронізація", font=ctk.CTkFont("Segoe UI", 18, "bold"), text_color=TXT).pack(anchor="w", padx=18, pady=(16, 4))
-        ctk.CTkLabel(card, text="Кожен пише у власну папку (team_labels/<нік>/) — прогрес НЕ затирається!",
-                     font=ctk.CTkFont("Segoe UI", 11), text_color=MUT).pack(anchor="w", padx=18, pady=(0, 10))
 
-        row = ctk.CTkFrame(card, fg_color="transparent")
-        row.pack(fill="x", padx=18, pady=4)
-        ctk.CTkLabel(row, text="Мій нік:", width=90, anchor="w", text_color=MUT).pack(side="left")
-        ent_nick = ctk.CTkEntry(row, width=180, height=34, fg_color=INSET, border_color=LINE, corner_radius=10)
+        hdr = ctk.CTkFrame(card, fg_color="transparent")
+        hdr.pack(fill="x", padx=18, pady=(14, 6))
+        ctk.CTkLabel(hdr, text="⇄  Git-граф команди", font=ctk.CTkFont("Segoe UI", 19, "bold"), text_color=TXT).pack(side="left")
+        nxt_v = next_version_number(self.cfg)
+        ctk.CTkLabel(hdr, text=f"  наступний тег: v{nxt_v}  ", fg_color="#173828", text_color=ACC_GREEN,
+                     corner_radius=10, font=ctk.CTkFont("Consolas", 11, "bold"), height=24).pack(side="left", padx=12)
+
+        hub_det = detect_shared_hub(self.cfg)
+        ctk.CTkLabel(hdr, text=f"Хаб: {hub_det}" if hub_det else "Google Диск не знайдено",
+                     font=ctk.CTkFont("Consolas", 10), text_color=ACC_GREEN if hub_det else AI_RED).pack(side="right")
+
+        bar = ctk.CTkFrame(card, fg_color="transparent")
+        bar.pack(fill="x", padx=18, pady=(4, 10))
+        ctk.CTkLabel(bar, text="Мій нік:", text_color=MUT).pack(side="left", padx=(0, 6))
+        ent_nick = ctk.CTkEntry(bar, width=148, height=34, fg_color=INSET, border_color=LINE, corner_radius=10)
         ent_nick.insert(0, str(self.cfg.get("nick", "friend")))
         ent_nick.pack(side="left", padx=(0, 12))
 
-        hub_det = detect_shared_hub(self.cfg)
-        lbl_hub = ctk.CTkLabel(row, text=f"Хаб: {hub_det}" if hub_det else "Хаб не знайдено!",
-                               font=ctk.CTkFont("Consolas", 10), text_color=ACC_GREEN if hub_det else AI_RED)
-        lbl_hub.pack(side="left")
+        # Інтерактивний Git-граф (Canvas + горизонтальна прокрутка)
+        gwrap = ctk.CTkFrame(card, fg_color=INSET, corner_radius=12, border_width=1, border_color=LINE, height=270)
+        gwrap.pack(fill="x", padx=18, pady=(0, 10))
+        gwrap.pack_propagate(False)
+        hsb = tk.Scrollbar(gwrap, orient="horizontal", bg=CARD, troughcolor=INSET)
+        hsb.pack(side="bottom", fill="x")
+        gcv = tk.Canvas(gwrap, bg=INSET, highlightthickness=0, xscrollcommand=hsb.set)
+        gcv.pack(fill="both", expand=True, padx=4, pady=(4, 0))
+        hsb.configure(command=gcv.xview)
 
-        btns = ctk.CTkFrame(card, fg_color="transparent")
-        btns.pack(fill="x", padx=18, pady=10)
-        box = ctk.CTkTextbox(card, fg_color=INSET, border_width=1, border_color=LINE, corner_radius=12, font=ctk.CTkFont("Consolas", 11))
-        box.pack(fill="both", expand=True, padx=18, pady=(4, 14))
+        # Нижній блок: Інспектор вузла (ліворуч) + Таблиця команди (праворуч)
+        bot = ctk.CTkFrame(card, fg_color="transparent")
+        bot.pack(fill="both", expand=True, padx=18, pady=(0, 14))
+
+        insp = ctk.CTkFrame(bot, fg_color=INSET, corner_radius=12, border_width=1, border_color=LINE, width=360)
+        insp.pack(side="left", fill="y", padx=(0, 10))
+        insp.pack_propagate(False)
+        lbl_ins_t = ctk.CTkLabel(insp, text="Клікни на кружок у графі", font=ctk.CTkFont("Segoe UI", 13, "bold"), text_color=TXT)
+        lbl_ins_t.pack(anchor="w", padx=14, pady=(12, 4))
+        lbl_ins_b = ctk.CTkLabel(insp, text="Жовта лінія = main (загальна гілка)\nЗелений прапорець = tag v1/v2/v3/v4...\nБлакитний / рожевий = гілки учасників!",
+                                 font=ctk.CTkFont("Consolas", 11), text_color=MUT, justify="left", anchor="nw")
+        lbl_ins_b.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+        sel_commit = {"obj": None}
+        btn_rollback = ctk.CTkButton(insp, text="↩  Повернутися до цієї версії", height=36, corner_radius=18,
+                                     fg_color=ACC_AMBER, hover_color="#FBBF24", text_color="#09090E",
+                                     font=ctk.CTkFont("Segoe UI", 12, "bold"), state="disabled")
+        btn_rollback.pack(fill="x", padx=14, pady=(0, 12))
+
+        box = ctk.CTkTextbox(bot, fg_color=INSET, border_width=1, border_color=LINE, corner_radius=12, font=ctk.CTkFont("Consolas", 11))
+        box.pack(side="left", fill="both", expand=True)
+
+        node_hits = []
+        BRANCH_PALETTE = ["#38BDF8", "#E879F9", "#34D399", "#FB923C", "#A78BFA"]
+
+        def select_node(c_obj):
+            sel_commit["obj"] = c_obj
+            lbl_ins_t.configure(text=f"{c_obj.get('label', '?')}  •  {c_obj.get('branch', '')}")
+            lines = [
+                f"Автор:     {c_obj.get('author', '?')}",
+                f"Час:       {c_obj.get('time', '—')}",
+                f"Тип:       {c_obj.get('kind', '?')}",
+                f"Кадрів:    {c_obj.get('frames', 0)}",
+            ]
+            if c_obj.get("hard"):
+                lines.append(f"Помилок:   {c_obj.get('hard')}")
+            if c_obj.get("map50") is not None:
+                lines.append(f"mAP50:     {c_obj['map50'] * 100:.1f}%")
+            if c_obj.get("map95") is not None:
+                lines.append(f"mAP50-95:  {c_obj['map95'] * 100:.1f}%")
+            if c_obj.get("promoted") is True:
+                lines.append("Статус:    ★ стала best.pt!")
+            elif c_obj.get("promoted") is False:
+                lines.append("Статус:    збережена окремо")
+            lbl_ins_b.configure(text="\n".join(lines), text_color=TXT)
+            can_rb = bool(c_obj.get("pt_ref")) and c_obj.get("kind") == "train"
+            btn_rollback.configure(state="normal" if can_rb else "disabled")
+            draw_graph()
+
+        def do_rollback():
+            c_obj = sel_commit.get("obj")
+            if not c_obj or not c_obj.get("pt_ref"):
+                return
+            ver_pt = c_obj["pt_ref"]
+            if not messagebox.askyesno("Повернутися до версії", f"Зробити {ver_pt} активною моделлю best.pt?\n(Поточна best.pt збережеться як best_before_rollback.pt)"):
+                return
+            ok, msg = rollback_to_version(self.cfg, ver_pt)
+            box.insert("end", f"\n[ROLLBACK] {msg}\n")
+            box.see("end")
+            self._refresh_all_stats()
+            if ok:
+                messagebox.showinfo("Готово", msg)
+
+        btn_rollback.configure(command=do_rollback)
+
+        def draw_graph():
+            gcv.delete("all")
+            node_hits.clear()
+            commits = load_all_commits(self.cfg)
+            if not commits:
+                gcv.create_text(280, 120, text="Ще немає комітів — натисни «↑ Відправити мій» або навчи модель!", fill=MUT, font=("Segoe UI", 12))
+                return
+
+            authors = []
+            for c in commits:
+                if c.get("branch", "").startswith("user/") and c["branch"] not in authors:
+                    authors.append(c["branch"])
+            my_br = f"user/{sanitize_nick(self.cfg.get('nick', 'friend'))}"
+            if my_br not in authors:
+                authors.insert(0, my_br)
+
+            # Розташування доріжок: user[0] зверху, main по центру, user[1..] знизу (як на Git Flow!)
+            lanes = {"main": 135}
+            lane_cols = {"main": "#FACC15"}
+            for idx, br in enumerate(authors):
+                if idx == 0:
+                    lanes[br] = 56
+                else:
+                    lanes[br] = 212 + (idx - 1) * 52
+                lane_cols[br] = BRANCH_PALETTE[idx % len(BRANCH_PALETTE)]
+
+            step_x = 132
+            left_pad = 198
+            total_w = max(920, left_pad + len(commits) * step_x + 120)
+            total_h = max(250, max(lanes.values()) + 54)
+            gcv.configure(scrollregion=(0, 0, total_w, total_h))
+
+            # Горизонтальні лінії-доріжки + підписи зліва
+            for br, ly in lanes.items():
+                col = lane_cols[br]
+                gcv.create_line(left_pad - 22, ly, total_w - 40, ly, fill=col, width=3, dash=(6, 4) if br != "main" else ())
+                gcv.create_rectangle(10, ly - 14, left_pad - 30, ly + 14, fill="#191928", outline=col, width=1.5)
+                short_br = br if len(br) <= 18 else br[:17] + "…"
+                gcv.create_text(18, ly, anchor="w", text=short_br, fill=col, font=("Consolas", 10, "bold"))
+
+            coords = []
+            last_on_branch = {}
+            for i, c in enumerate(commits):
+                cx = left_pad + i * step_x + 30
+                br = c.get("branch", "main")
+                cy = lanes.get(br, 135)
+                coords.append((c, cx, cy))
+                # Стрілка злиття із гілки друга у main
+                if c.get("kind") == "merge":
+                    for par_br in c.get("parents", []):
+                        if par_br in last_on_branch:
+                            px, py = last_on_branch[par_br]
+                            gcv.create_line(px + 14, py, cx - 16, cy, fill=lane_cols.get(par_br, "#E879F9"),
+                                            width=2.5, arrow=tk.LAST, smooth=True)
+                # Стрілка від main до release tag / від push до push
+                elif br in last_on_branch:
+                    px, py = last_on_branch[br]
+                    gcv.create_line(px + 16, py, cx - 16, cy, fill=lane_cols.get(br, "#FACC15"),
+                                    width=2.5, arrow=tk.LAST)
+                last_on_branch[br] = (cx, cy)
+
+            # Малюємо кружки-коміти і зелені прапорці tag v1/v2/v3/v4...
+            sel_id = sel_commit["obj"]["id"] if sel_commit.get("obj") else None
+            for c, cx, cy in coords:
+                br = c.get("branch", "main")
+                kind = c.get("kind", "")
+                if kind == "train":
+                    fill_c = ACC_GREEN
+                    r = 18
+                elif kind == "merge":
+                    fill_c = "#FACC15"
+                    r = 16
+                else:
+                    fill_c = lane_cols.get(br, "#38BDF8")
+                    r = 18
+
+                if c["id"] == sel_id:
+                    gcv.create_oval(cx - r - 6, cy - r - 6, cx + r + 6, cy + r + 6, outline="#FFFFFF", width=2.5)
+                gcv.create_oval(cx - r, cy - r, cx + r, cy + r, fill=fill_c, outline="#09090E", width=2.5)
+                short_in = c.get("version", "") if kind == "train" else ("⇄" if kind == "merge" else f"+{c.get('frames',0)}")
+                gcv.create_text(cx, cy, text=short_in, fill="#09090E", font=("Consolas", 8, "bold"))
+
+                if kind == "train":
+                    # Зелений прапорець tag vN (як на схемі користувача!)
+                    tag_t = f"tag {c.get('version','?')}"
+                    gcv.create_rectangle(cx - 32, cy + r + 6, cx + 32, cy + r + 26, fill=ACC_GREEN_D, outline=ACC_GREEN, width=1.5)
+                    gcv.create_text(cx, cy + r + 16, text=tag_t, fill="#FFFFFF", font=("Consolas", 9, "bold"))
+                    if c.get("map50") is not None:
+                        gcv.create_text(cx, cy - r - 12, text=f"{c['map50']*100:.0f}%", fill=ACC_GREEN, font=("Consolas", 9, "bold"))
+                else:
+                    lbl_y = cy - r - 11 if cy < 135 else cy + r + 12
+                    gcv.create_text(cx, lbl_y, text=c.get("label", "")[:18], fill=TXT, font=("Segoe UI", 8, "bold"))
+                node_hits.append((c, cx, cy, r + 8))
+
+            gcv.xview_moveto(1.0)
+
+        def on_graph_click(e):
+            gx = gcv.canvasx(e.x)
+            gy = gcv.canvasy(e.y)
+            for c, cx, cy, hr in node_hits:
+                if (gx - cx) ** 2 + (gy - cy) ** 2 <= hr * hr:
+                    select_node(c)
+                    break
+
+        gcv.bind("<ButtonPress-1>", on_graph_click)
 
         def refresh_board():
             box.delete("1.0", "end")
             hub, rows = get_team_summary(self.cfg)
             if hub is None:
-                box.insert("end", "Google Диск (BSS_Dataset) не знайдено.\nПідключи ярлик BSS_Dataset у «Мій диск» або вкажи shared_hub_dir у config.json.\n")
-                return
-            box.insert("end", f"Спільний хаб: {hub}\n")
-            box.insert("end", f"{'НІК':<18} {'КАДРІВ':>7} {'ПОМИЛОК':>8} {'ВЕРСІЯ':>8} {'mAP50':>7} {'50-95':>7}\n")
-            box.insert("end", "-" * 62 + "\n")
-            for r in rows:
-                box.insert("end", f"{r.get('nick','?'):<18} {r.get('verified',0):>7} {r.get('hard_frames',0):>8} {r.get('best_version','—'):>8} {r.get('map50',0)*100:>6.1f}% {r.get('map50_95',0)*100:>6.1f}%\n")
-            if not rows:
-                box.insert("end", "Поки ніхто не відправляв прогрес — натисни «↑ Відправити мій»!\n")
+                box.insert("end", "Google Диск (BSS_Dataset) не знайдено.\n")
+            else:
+                box.insert("end", f"{'НІК':<16} {'КАДРІВ':>6} {'ПОМ.':>5} {'ТЕГ':>5} {'mAP50':>7} {'50-95':>7}\n")
+                box.insert("end", "-" * 50 + "\n")
+                for r in rows:
+                    box.insert("end", f"{r.get('nick','?'):<16} {r.get('verified',0):>6} {r.get('hard_frames',0):>5} {r.get('best_version','—'):>5} {r.get('map50',0)*100:>6.1f}% {r.get('map50_95',0)*100:>6.1f}%\n")
+                if not rows:
+                    box.insert("end", "Поки немає записів команди.\n")
+            draw_graph()
 
         def save_nick():
             self.cfg["nick"] = sanitize_nick(ent_nick.get(), "friend")
@@ -357,35 +577,46 @@ class BSSTrainerApp(ctk.CTk):
             ok, msg, _ = push_my_progress(self.cfg, only_verified=True)
             box.insert("end", f"\n[PUSH] {msg}\n")
             box.see("end")
+            refresh_board()
             if ok:
-                refresh_board()
-                self._toast("Прогрес відправлено в команду!", ACC_GREEN)
+                self._toast("Прогрес відправлено у гілку!", ACC_GREEN)
 
         def do_pull():
             save_nick()
             ok, msg, _ = pull_team_progress(self.cfg)
             box.insert("end", f"\n[PULL] {msg}\n")
             box.see("end")
+            refresh_board()
             if ok:
                 self._refresh_all_stats()
                 self._toast(msg, ACC_SKY)
 
-        def do_sync():
-            do_push()
-            do_pull()
+        def do_pull_best_pt():
+            ok, msg = pull_best_team_weights(self.cfg)
+            box.insert("end", f"\n[MODEL] {msg}\n")
+            box.see("end")
+            self._refresh_all_stats()
+            if ok:
+                messagebox.showinfo("Модель команди", msg)
 
-        ctk.CTkButton(btns, text="↑  Відправити мій", height=36, corner_radius=18, fg_color=ACC_GREEN,
+        ctk.CTkButton(bar, text="↑  Відправити мій", height=34, corner_radius=17, fg_color=ACC_GREEN,
                       hover_color=ACC_GREEN_H, text_color="#09090E", font=ctk.CTkFont("Segoe UI", 12, "bold"),
                       command=do_push).pack(side="left", padx=(0, 6))
-        ctk.CTkButton(btns, text="↓  Забрати команду", height=36, corner_radius=18, fg_color=ACC_VIOLET_D,
+        ctk.CTkButton(bar, text="↓  Забрати команду", height=34, corner_radius=17, fg_color=ACC_VIOLET_D,
                       hover_color=ACC_VIOLET, font=ctk.CTkFont("Segoe UI", 12, "bold"),
-                      command=do_pull).pack(side="left", padx=6)
-        ctk.CTkButton(btns, text="⇄  Все разом", height=36, corner_radius=18, fg_color=USER_BLUE,
-                      hover_color="#2563EB", font=ctk.CTkFont("Segoe UI", 12, "bold"),
-                      command=do_sync).pack(side="left", padx=6)
-        ctk.CTkButton(btns, text="Оновити таблицю", height=36, corner_radius=18, fg_color=CARD_HOV,
+                      command=do_pull).pack(side="left", padx=4)
+        ctk.CTkButton(bar, text="★  Взяти кращий .pt", height=34, corner_radius=17, fg_color=ACC_AMBER,
+                      hover_color="#FBBF24", text_color="#09090E", font=ctk.CTkFont("Segoe UI", 12, "bold"),
+                      command=do_pull_best_pt).pack(side="left", padx=4)
+        ctk.CTkButton(bar, text="Оновити", height=34, corner_radius=17, fg_color=CARD_HOV,
                       hover_color="#2A2A40", command=refresh_board).pack(side="right")
+
         refresh_board()
+        # Авто-вибираємо останній tag vN
+        all_c = load_all_commits(self.cfg)
+        last_t = next((c for c in reversed(all_c) if c.get("kind") == "train"), all_c[-1] if all_c else None)
+        if last_t:
+            select_node(last_t)
 
     def _on_close(self):
         self._closing = True

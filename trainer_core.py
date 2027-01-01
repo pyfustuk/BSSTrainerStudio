@@ -932,7 +932,11 @@ def run_training(cfg, epochs=60, imgsz=640, batch=8, fine_tune=True, auto_cleanu
     wdir = Path(cfg["weights_dir"])
     wdir.mkdir(parents=True, exist_ok=True)
     hist = load_history()
-    next_n = len(hist.get("runs", [])) + 1
+    try:
+        from team_sync import next_version_number as _nvn
+        next_n = _nvn(cfg)
+    except Exception:
+        next_n = len(hist.get("runs", [])) + 1
     run_name = f"v{next_n}"
     base_pt = str(wdir / "best.pt") if (fine_tune and (wdir / "best.pt").exists()) else "yolov8n.pt"
     device = "0" if env.get("cuda") else "cpu"
@@ -1018,6 +1022,27 @@ def run_training(cfg, epochs=60, imgsz=640, batch=8, fine_tune=True, auto_cleanu
     }
     hist.setdefault("runs", []).append(rec)
     save_history(hist)
+    try:
+        from team_sync import append_commit as _ac, detect_shared_hub as _dsh, _ensure_hub_dirs as _ehd
+        _ac(
+            cfg,
+            kind="train",
+            branch="main",
+            author=cfg.get("nick", "friend"),
+            label=f"tag {run_name}",
+            frames=int(stats["train"]) + int(stats["val"]),
+            version=run_name,
+            map50=m50,
+            map95=m95,
+            pt_ref=f"{run_name}.pt",
+            promoted=promoted,
+        )
+        _hub = _dsh(cfg)
+        if _hub is not None:
+            _, _wt, _ = _ehd(_hub)
+            shutil.copy2(ver_pt, _wt / f"{run_name}.pt")
+    except Exception:
+        pass
     freed = cleanup_staging(cfg) if auto_cleanup else {"freed_mb": 0.0}
     return {"ok": True, "record": rec, "promoted": promoted, "freed_mb": freed["freed_mb"]}
 
