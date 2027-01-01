@@ -1,6 +1,6 @@
 {
-  "version": "2.4.1",
+  "version": "2.4.2",
   "repo": "pyfustuk/BSSTrainerStudio",
   "branch": "main",
-  "notes": "Self-healing Windows bootstrap.ps1: auto-downloads & signature-verifies official Python 3.12 + VC++ Runtime if missing, ignores Windows Store stub, logs setup_log.txt, auto-runs setup from start_trainer.vbs if .venv missing, never flashes & closes silently."
+  "notes": "Built-in Google Drive tab with auto-downloader & Google LLC signature verification, auto-connect polling every 3s, 1-click shortcut button to shared BSS_Dataset."
 }

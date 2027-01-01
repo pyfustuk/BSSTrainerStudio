@@ -30,6 +30,11 @@ except Exception:
     psutil = None
 
 from brain_export import export_brain_html
+from gdrive_helper import (
+    SHARED_ROOT_URL,
+    download_and_launch_gdrive,
+    probe_hub_status,
+)
 from team_sync import (
     count_unpulled_team_frames,
     detect_shared_hub,
@@ -92,6 +97,7 @@ VIEW_SLICE = "slice"
 VIEW_LABEL = "label"
 VIEW_TRAIN = "train"
 VIEW_BRAIN = "brain"
+VIEW_DRIVE = "drive"
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("dark-blue")
@@ -170,6 +176,7 @@ class BSSTrainerApp(ctk.CTk):
             (VIEW_LABEL, "✎   Студія розмітки"),
             (VIEW_TRAIN, "⚡   Навчання і ваги"),
             (VIEW_BRAIN, "◈   3D Мозок"),
+            (VIEW_DRIVE, "☁   Google Диск"),
         ]
         for key, label in nav_items:
             b = ctk.CTkButton(
@@ -234,11 +241,13 @@ class BSSTrainerApp(ctk.CTk):
             VIEW_LABEL: ctk.CTkFrame(self.stage, fg_color=BG),
             VIEW_TRAIN: ctk.CTkFrame(self.stage, fg_color=BG),
             VIEW_BRAIN: ctk.CTkFrame(self.stage, fg_color=BG),
+            VIEW_DRIVE: ctk.CTkFrame(self.stage, fg_color=BG),
         }
         self._build_slice_view(self.views[VIEW_SLICE])
         self._build_label_view(self.views[VIEW_LABEL])
         self._build_train_view(self.views[VIEW_TRAIN])
         self._build_brain_view(self.views[VIEW_BRAIN])
+        self._build_drive_view(self.views[VIEW_DRIVE])
 
     def _switch_view(self, key):
         self._cur_view = key
@@ -254,6 +263,8 @@ class BSSTrainerApp(ctk.CTk):
             self.after(40, self._redraw_canvas)
         if key == VIEW_TRAIN:
             self._refresh_all_stats()
+        if key == VIEW_DRIVE:
+            self._refresh_drive_status()
 
     def _cmd_clear_ai_boxes(self):
         if not self._frame_files:
@@ -1020,6 +1031,133 @@ class BSSTrainerApp(ctk.CTk):
             "  • Щоб побачити, як мозок порозумнішав після помилок — обери v1.pt у полі «Попередня .pt» та v2.pt зверху!\n"
         ))
         info.configure(state="disabled")
+
+    # ---------- 5. GOOGLE ДИСК ----------
+    def _build_drive_view(self, p):
+        ctk.CTkLabel(p, text="Підключення Google Диска", font=ctk.CTkFont("Segoe UI", 24, "bold"), text_color=TXT).pack(anchor="w", pady=(2, 2))
+        ctk.CTkLabel(p, text="Якщо Google Диск ще не встановлено — програма сама завантажить офіційний інсталятор, перевірить підпис Google LLC і підключиться до BSS_Dataset!",
+                     font=ctk.CTkFont("Segoe UI", 12), text_color=MUT).pack(anchor="w", pady=(0, 12))
+
+        card = ctk.CTkFrame(p, fg_color=CARD, corner_radius=16, border_width=1, border_color=LINE)
+        card.pack(fill="x", pady=(0, 10))
+        hdr = ctk.CTkFrame(card, fg_color="transparent")
+        hdr.pack(fill="x", padx=18, pady=(16, 6))
+        self.lbl_drv_pill = ctk.CTkLabel(hdr, text="  ● ПЕРЕВІРКА  ", font=ctk.CTkFont("Consolas", 11, "bold"),
+                                         fg_color="#1E293B", text_color=ACC_AMBER, corner_radius=10, height=26)
+        self.lbl_drv_pill.pack(side="left", padx=(0, 12))
+        self.lbl_drv_title = ctk.CTkLabel(hdr, text="Перевіряю Google Диск...", font=ctk.CTkFont("Segoe UI", 17, "bold"), text_color=TXT)
+        self.lbl_drv_title.pack(side="left")
+
+        self.lbl_drv_detail = ctk.CTkLabel(card, text="Зачекай секунду...", font=ctk.CTkFont("Segoe UI", 12),
+                                           text_color=MUT, justify="left", anchor="w", wraplength=820)
+        self.lbl_drv_detail.pack(fill="x", padx=18, pady=(4, 12))
+
+        self.pb_drv = ctk.CTkProgressBar(card, height=10, corner_radius=5, progress_color=ACC_GREEN, fg_color=INSET)
+        self.pb_drv.set(0)
+        self.pb_drv.pack(fill="x", padx=18, pady=(0, 4))
+        self.lbl_drv_prog = ctk.CTkLabel(card, text="", font=ctk.CTkFont("Consolas", 11), text_color=ACC_SKY, anchor="w")
+        self.lbl_drv_prog.pack(fill="x", padx=18, pady=(0, 12))
+
+        br = ctk.CTkFrame(card, fg_color="transparent")
+        br.pack(fill="x", padx=18, pady=(0, 16))
+        self.btn_drv_main = ctk.CTkButton(br, text="⬇  Встановити / Запустити Google Диск", height=42, width=286, corner_radius=21,
+                                          fg_color=ACC_GREEN, hover_color=ACC_GREEN_H, text_color="#09090E",
+                                          font=ctk.CTkFont("Segoe UI", 13, "bold"), command=self._cmd_install_drive)
+        self.btn_drv_main.pack(side="left", padx=(0, 8))
+        ctk.CTkButton(br, text="↗  Відкрити BSS_Dataset", height=42, width=210, corner_radius=21,
+                      fg_color=ACC_VIOLET_D, hover_color=ACC_VIOLET, font=ctk.CTkFont("Segoe UI", 12, "bold"),
+                      command=lambda: webbrowser.open(SHARED_ROOT_URL)).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(br, text="Обрати папку...", height=42, width=148, corner_radius=21,
+                      fg_color=CARD_HOV, hover_color="#2A2A40", command=self._cmd_pick_hub_manual).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(br, text="⇄  Git-граф", height=42, width=130, corner_radius=21,
+                      fg_color=USER_BLUE, hover_color="#2563EB", font=ctk.CTkFont("Segoe UI", 12, "bold"),
+                      command=self._open_team_dialog).pack(side="right")
+
+        guide = ctk.CTkFrame(p, fg_color=CARD, corner_radius=16, border_width=1, border_color=LINE)
+        guide.pack(fill="both", expand=True)
+        ctk.CTkLabel(guide, text="Як підключитися за 4 прості кроки", font=ctk.CTkFont("Segoe UI", 14, "bold"), text_color=TXT).pack(anchor="w", padx=18, pady=(14, 8))
+        ctk.CTkLabel(
+            guide,
+            text=(
+                "1. Натисни «⬇ Встановити Google Диск» (якщо вже стоїть — кнопка просто запустить його).\n"
+                "2. Увійди у свій Gmail у вікні Google Диска.\n"
+                "3. Надішли свій Gmail власнику (Богдану), щоб він видав права «Редактор» на папку BSS_Dataset.\n"
+                "4. Натисни «↗ Відкрити BSS_Dataset» → у браузері натисни на назву папки → «Організувати» → «Додати ярлик» → «Мій диск».\n\n"
+                "Щойно ярлик з'явиться — ця вкладка АВТОМАТИЧНО стане ЗЕЛЕНОЮ (● ПІДКЛЮЧЕНО),\n"
+                "і синхронізація команди (⇄ Команда (Git)) запрацює без жодних додаткових налаштувань!"
+            ),
+            font=ctk.CTkFont("Segoe UI", 12), text_color=MUT, justify="left", anchor="nw",
+        ).pack(fill="both", expand=True, padx=18, pady=(0, 14))
+        self._drive_busy = False
+        self.after(2000, self._drive_poll_tick)
+
+    def _drive_poll_tick(self):
+        if self._closing:
+            return
+        if self._cur_view == VIEW_DRIVE and not getattr(self, "_drive_busy", False):
+            self._refresh_drive_status()
+        self.after(3000, self._drive_poll_tick)
+
+    def _refresh_drive_status(self):
+        def worker():
+            st, ttl, dtl = probe_hub_status(self.cfg)
+            if st == "ok":
+                save_cfg(self.cfg)
+            try:
+                if not self._closing and self.winfo_exists():
+                    self.after(0, lambda: self._apply_drive_ui(st, ttl, dtl))
+            except Exception:
+                pass
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _apply_drive_ui(self, st, ttl, dtl):
+        if st == "ok":
+            self.lbl_drv_pill.configure(text="  ● ПІДКЛЮЧЕНО  ", fg_color="#123824", text_color=ACC_GREEN)
+            self.lbl_drv_title.configure(text=ttl, text_color=ACC_GREEN)
+            self.btn_drv_main.configure(text="✓  Google Диск OK", fg_color=ACC_GREEN_D, hover_color=ACC_GREEN, text_color="#FFFFFF")
+            self.pb_drv.set(1.0)
+        elif st == "needs_shortcut":
+            self.lbl_drv_pill.configure(text="  ● ПОТРІБЕН ЯРЛИК  ", fg_color="#3A2D12", text_color=ACC_AMBER)
+            self.lbl_drv_title.configure(text=ttl, text_color=ACC_AMBER)
+            self.btn_drv_main.configure(text="Перевірити знову", fg_color=ACC_AMBER, hover_color="#FBBF24", text_color="#09090E")
+        elif st == "needs_login":
+            self.lbl_drv_pill.configure(text="  ● УВІЙДИ В GMAIL  ", fg_color="#3A2D12", text_color=ACC_AMBER)
+            self.lbl_drv_title.configure(text=ttl, text_color=ACC_AMBER)
+            self.btn_drv_main.configure(text="▶  Запустити Google Диск", fg_color=ACC_GREEN, hover_color=ACC_GREEN_H, text_color="#09090E")
+        elif st == "error":
+            self.lbl_drv_pill.configure(text="  ● ПОМИЛКА  ", fg_color="#3B1520", text_color=AI_RED)
+            self.lbl_drv_title.configure(text=ttl, text_color=AI_RED)
+            self.btn_drv_main.configure(text="↻  Повторити", fg_color=AI_RED, hover_color="#FF5573", text_color="#FFFFFF")
+        else:
+            self.lbl_drv_pill.configure(text="  ● НЕ ВСТАНОВЛЕНО  ", fg_color="#1E293B", text_color=ACC_SKY)
+            self.lbl_drv_title.configure(text=ttl, text_color=TXT)
+            self.btn_drv_main.configure(text="⬇  Встановити Google Диск", fg_color=ACC_GREEN, hover_color=ACC_GREEN_H, text_color="#09090E")
+        self.lbl_drv_detail.configure(text=dtl)
+
+    def _cmd_install_drive(self):
+        if getattr(self, "_drive_busy", False):
+            return
+        self._drive_busy = True
+        self.lbl_drv_prog.configure(text="Починаю перевірку Google Диска...")
+        self.pb_drv.set(0.05)
+
+        def on_p(msg, frac):
+            if not self._closing and self.winfo_exists():
+                self.after(0, lambda m=msg, f=frac: (self.lbl_drv_prog.configure(text=m), self.pb_drv.set(max(0.0, min(1.0, float(f))))))
+
+        def worker():
+            st, ttl, dtl = download_and_launch_gdrive(on_progress=on_p)
+            self._drive_busy = False
+            if not self._closing and self.winfo_exists():
+                self.after(0, lambda: (self._apply_drive_ui(st, ttl, dtl), self.lbl_drv_prog.configure(text="")))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _cmd_pick_hub_manual(self):
+        d = filedialog.askdirectory(title="Обери папку BSS_Dataset на Google Диску")
+        if d:
+            self.cfg["shared_hub_dir"] = d
+            save_cfg(self.cfg)
+            self._refresh_drive_status()
 
     def _add_path_row(self, parent, label, val, ftypes):
         row = ctk.CTkFrame(parent, fg_color="transparent")
