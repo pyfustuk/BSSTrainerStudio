@@ -201,11 +201,12 @@ class BSSTrainerApp(ctk.CTk):
         )
         self.btn_team.pack(fill="x", padx=12, pady=(12, 3))
         self.btn_update = ctk.CTkButton(
-            self.sidebar, text="↻   Оновити", anchor="w", height=36, corner_radius=12,
-            fg_color="transparent", hover_color=CARD_HOV, text_color=MUT,
+            self.sidebar, text="↻   Оновити програму", anchor="w", height=38, corner_radius=12,
+            fg_color="#1B2030", hover_color="#2A334C", text_color=TXT,
+            border_width=1, border_color=LINE,
             font=ctk.CTkFont("Segoe UI", 12, "bold"), command=self._cmd_update,
         )
-        self.btn_update.pack(fill="x", padx=12, pady=2)
+        self.btn_update.pack(fill="x", padx=12, pady=(4, 2))
 
         # Картка «Зараз у деці» (живий статус) знизу меню
         deck = ctk.CTkFrame(self.sidebar, fg_color=CARD, corner_radius=14, border_width=1, border_color=LINE)
@@ -293,30 +294,53 @@ class BSSTrainerApp(ctk.CTk):
     def _apply_update_ui(self, info, manual=False):
         if info.get("has_update"):
             rv = info.get("remote", "")
-            self.btn_update.configure(text=f"↻   Оновити v{rv}", fg_color=ACC_GREEN_D, hover_color=ACC_GREEN, text_color="#FFFFFF")
+            self.btn_update.configure(text=f"⬇   Оновити до v{rv}", fg_color=ACC_GREEN, hover_color=ACC_GREEN_H, text_color="#09090E", border_color=ACC_GREEN)
             self._toast(f"Доступне оновлення BSSTrainer v{rv}!", ACC_GREEN)
+            if manual:
+                notes = info.get("notes", "")
+                if messagebox.askyesno(
+                    f"Оновити програму до v{rv}?",
+                    f"Зараз: v{info.get('local')}  →  Нова: v{rv}\n\n"
+                    f"Що нового:\n{notes}\n\n"
+                    "Завантажиться ЛИШЕ код (~60 КБ).\n"
+                    "Твій .venv, PyTorch, фото, розмітка, ваги та config.json залишаться на місці!\n\n"
+                    "Оновити й перезапустити зараз?",
+                ):
+                    self._run_update_download()
         elif manual:
             if info.get("ok"):
-                self._toast(f"У тебе найновіша версія (v{info.get('local')})", ACC_GREEN)
+                messagebox.showinfo(
+                    "Оновлення програми",
+                    f"У тебе вже найновіша версія: v{info.get('local')}!\n\n"
+                    "Коли вийде нова — кнопка «Оновити програму» сама стане зеленою та завантажить лише код (~60 КБ), нічого перекачувати заново не треба.",
+                )
             else:
-                self._toast("Не вдалося перевірити GitHub", ACC_AMBER)
+                messagebox.showwarning("Оновлення", f"Не вдалося перевірити GitHub:\n{info.get('error', '')}")
 
     def _cmd_update(self):
         if self._busy:
             self._toast("Спочатку дочекайся завершення задачі!", ACC_AMBER)
             return
-        if not self._update_info or not self._update_info.get("has_update"):
-            self._toast("Перевіряю оновлення на GitHub...", ACC_SKY)
-            threading.Thread(target=lambda: self._auto_check_update(manual=True), daemon=True).start()
+        if self._update_info and self._update_info.get("has_update"):
+            self._apply_update_ui(self._update_info, manual=True)
             return
+        self._toast("Перевіряю оновлення на GitHub...", ACC_SKY)
+        threading.Thread(target=lambda: self._auto_check_update(manual=True), daemon=True).start()
+
+    def _run_update_download(self):
         self._set_busy(True, "ОНОВЛЕННЯ", ACC_GREEN)
+        self.btn_update.configure(state="disabled", text="Оновлюю код...")
 
         def worker():
             ok, msg, _nv = apply_update(BASE_DIR, on_status=lambda s: self.after(0, lambda t=s: self._toast(t, ACC_SKY)))
             if ok:
-                self.after(400, lambda: (self._toast(msg, ACC_GREEN), restart_app(BASE_DIR), self._on_close()))
+                self.after(300, lambda: (self._toast(msg, ACC_GREEN), restart_app(BASE_DIR), self._on_close()))
             else:
-                self.after(0, lambda: (self._set_busy(False, "ГОТОВИЙ", ACC_GREEN), messagebox.showerror("Оновлення", msg)))
+                self.after(0, lambda: (
+                    self._set_busy(False, "ГОТОВИЙ", ACC_GREEN),
+                    self.btn_update.configure(state="normal", text="↻   Оновити програму"),
+                    messagebox.showerror("Оновлення", msg),
+                ))
 
         threading.Thread(target=worker, daemon=True).start()
 

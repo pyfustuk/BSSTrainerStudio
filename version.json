@@ -1,6 +1,6 @@
 {
-  "version": "2.4.2",
+  "version": "2.4.3",
   "repo": "pyfustuk/BSSTrainerStudio",
   "branch": "main",
-  "notes": "Built-in Google Drive tab with auto-downloader & Google LLC signature verification, auto-connect polling every 3s, 1-click shortcut button to shared BSS_Dataset."
+  "notes": "Prominent «Оновити програму» button (code-only ~60 KB update, never redownloads .venv/PyTorch/images/weights), protects team_commits_local, cache-busting GitHub check, clear confirmation dialog."
 }

@@ -13,6 +13,7 @@ import py_compile
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.request
 import zipfile
 
@@ -25,7 +26,7 @@ UPDATE_ALLOW_EXTS = {".py", ".vbs", ".bat", ".ps1", ".md", ".json"}
 PROTECTED_NAMES = {"config.json", "hard_examples.json", "mistakes_log.jsonl", "processed_registry.json"}
 PROTECTED_DIRS = {
     "staging", "gold_dataset", "weights", "runs", ".venv", "_pip_cache", "_tmp",
-    "_backup_before_update", ".git", "__pycache__",
+    "_backup_before_update", ".git", "__pycache__", "team_commits_local",
 }
 
 
@@ -54,7 +55,8 @@ def get_local_version(base_dir):
 def check_for_update(base_dir, timeout_s=8):
     local_v = get_local_version(base_dir)
     try:
-        req = urllib.request.Request(VERSION_URL, headers={"User-Agent": "BSSTrainerStudio-Updater", "Cache-Control": "no-cache"})
+        bust_url = f"{VERSION_URL}?t={int(time.time())}"
+        req = urllib.request.Request(bust_url, headers={"User-Agent": "BSSTrainerStudio-Updater", "Cache-Control": "no-cache", "Pragma": "no-cache"})
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         remote_v = str(data.get("version", "0.0.0"))
