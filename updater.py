@@ -21,7 +21,7 @@ BRANCH = "main"
 VERSION_URL = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/version.json"
 ZIP_URL = f"https://github.com/{REPO}/archive/refs/heads/{BRANCH}.zip"
 
-UPDATE_ALLOW_EXTS = {".py", ".vbs", ".bat", ".md", ".json"}
+UPDATE_ALLOW_EXTS = {".py", ".vbs", ".bat", ".ps1", ".md", ".json"}
 PROTECTED_NAMES = {"config.json", "hard_examples.json", "mistakes_log.jsonl", "processed_registry.json"}
 PROTECTED_DIRS = {
     "staging", "gold_dataset", "weights", "runs", ".venv", "_pip_cache", "_tmp",

@@ -17,3 +17,4 @@ mistakes_log.jsonl
 processed_registry.json
 brain_3d.html
 *.ipynb
+setup_log.txt

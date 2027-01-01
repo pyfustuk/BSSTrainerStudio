@@ -1,6 +1,6 @@
 {
-  "version": "2.4.0",
+  "version": "2.4.1",
   "repo": "pyfustuk/BSSTrainerStudio",
   "branch": "main",
-  "notes": "Interactive Git Flow branch graph (main + per-author swimlanes + green tag v1/v2/v3/v4...), rollback to any version, auto green team badge (+N), pull best team model in 1 click, collision-free global versioning."
+  "notes": "Self-healing Windows bootstrap.ps1: auto-downloads & signature-verifies official Python 3.12 + VC++ Runtime if missing, ignores Windows Store stub, logs setup_log.txt, auto-runs setup from start_trainer.vbs if .venv missing, never flashes & closes silently."
 }
